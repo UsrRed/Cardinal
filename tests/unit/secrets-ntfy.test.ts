@@ -73,6 +73,15 @@ describe('NtfyNotifier', () => {
     expect(reqs.every((q) => q.headers.authorization === undefined && q.headers.click === undefined)).toBe(true);
     expect(decode(reqs[5]!.headers.title as string)).toContain('3 autres éléments');
   });
+  it('Markdown and a view action when asked; non-ASCII or comma labels dropped', async () => {
+    const t = { server: base, topic: 'a', token: null };
+    await allowed().send(t, { title: 't', body: '**b**', priority: 3, markdown: true, view: { label: 'Ouvrir le resume', url: 'https://pf.example/daily?day=2026-12-21' } });
+    await allowed().send(t, { title: 't', body: 'b', priority: 3, view: { label: 'Résumé', url: 'https://pf.example/' } });
+    expect(reqs[0]!.headers.markdown).toBe('yes');
+    expect(reqs[0]!.headers.actions).toBe('view, Ouvrir le resume, https://pf.example/daily?day=2026-12-21');
+    expect(reqs[1]!.headers.markdown).toBeUndefined();
+    expect(reqs[1]!.headers.actions).toBeUndefined();
+  });
   it('blocked destination yields generic error', async () => {
     const n = new NtfyNotifier(createSafeFetch({ allowlist: [], maxBytes: 1e6, timeoutMs: 3000 }));
     await expect(n.send({ server: base, topic: 'a', token: null }, { title: 't', body: 'b', priority: 3 })).rejects.toThrow('destination refusée par la politique réseau');

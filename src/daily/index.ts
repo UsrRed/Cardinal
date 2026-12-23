@@ -17,14 +17,24 @@ const SUMMARY_MAX = 600;
 export const DAILY_START_HOUR = 8;
 const PRIO_RANK = { high: 0, medium: 1, low: 2 } as const;
 const TIER_LABEL = { high: 'À retenir', medium: 'À surveiller', low: 'En bref' } as const;
-/** ntfy body cap for the daily summary (ntfy's own limit is 4 KiB). */
-export const DAILY_NOTIFY_MAX = 3000;
+const TIER_MARK = { high: '🔴', medium: '🟠', low: '⚪' } as const;
+/** Longest one-liner per category in the notification, by tier (low: names only). */
+const LINE_MAX = { high: 150, medium: 110 } as const;
+const TITLE_MAX = 110;
+/**
+ * ntfy body cap for the daily summary, in characters. ntfy's own limit is
+ * 4 KiB and the infra relay caps the request body at 4 KiB too: accents and
+ * emoji take 2-4 bytes, so stay well under.
+ */
+export const DAILY_NOTIFY_MAX = 2400;
 
 /** What the automatic summary pushes to ntfy once it succeeds. */
 export interface DailyNotice {
   day: string;
   title: string;
+  /** Markdown (sent with `Markdown: yes`). */
   body: string;
+  markdown: true;
 }
 
 export class DailyService {
@@ -117,17 +127,70 @@ export class DailyService {
   }
 }
 
-/** Plain-text ntfy message: overview, then the categories of each tier. */
+const WEEKDAYS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+/** `2026-12-21` → `lun. 21 déc.` */
+export function frenchDay(day: string): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+}
+
+/** Drops the `(i3)` / `(i8, i19)` item references meant for the web page. */
+export function stripRefs(s: string): string {
+  return s.replace(/\s*\((?:i\d+[,;\s]*)+\)/g, '').replace(/\s+/g, ' ').trim();
+}
+
+/** Model text inside Markdown: no emphasis, link, heading or HTML of its own. */
+function md(s: string): string {
+  return s.replace(/([\\`*_[\]<>#|~])/g, '\\$1');
+}
+
+/** Cuts on a word boundary, with an ellipsis. */
+function clip(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const sp = cut.lastIndexOf(' ');
+  return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,;:–—-]+$/, '')}…`;
+}
+
+/**
+ * The gist of a category body: its first sentence, cut at its first « ; » or
+ * « : » when what comes before already says something (≥ 35 characters),
+ * without the final period, clipped.
+ */
+export function firstSentence(body: string, max: number): string {
+  const t = stripRefs(body);
+  const m = /^.+?[.!?…](?=\s|$)/.exec(t);
+  let f = (m ? m[0] : t).replace(/\.$/, '');
+  const c = /\s[;:]\s/.exec(f);
+  if (c && c.index >= 35) f = f.slice(0, c.index);
+  return clip(f, max);
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The daily ntfy notification, Markdown, made for a phone: a short title
+ * (the day + what it was about), then one line per category — the gist of it
+ * for « À retenir » and « À surveiller », the names alone for « En bref ».
+ * The overview stays on the web page (Click / action button): in a
+ * notification it was a wall of text.
+ */
 export function dailyNotice(day: string, out: DailyOutput, highCount: number, itemCount: number): DailyNotice {
-  const tiers = [...out.tiers]
+  const subject = stripRefs(out.title).replace(/^veille\s+du\s+[^:]*:\s*/i, '');
+  const title = clip(`Veille du ${frenchDay(day)} · ${subject}`, TITLE_MAX);
+  const blocks = [...out.tiers]
     .sort((a, b) => PRIO_RANK[a.priority] - PRIO_RANK[b.priority])
     .filter((t) => t.categories.length)
-    .map((t) => `${TIER_LABEL[t.priority]} : ${t.categories.map((c) => c.name).join(', ')}`);
-  const head = `${itemCount} élément(s), ${highCount} prioritaire(s)`;
-  const body = [out.overview.trim(), tiers.join('\n'), head].filter(Boolean).join('\n\n');
-  return {
-    day,
-    title: `[Cardinal] Résumé du ${day} — ${out.title}`,
-    body: body.length > DAILY_NOTIFY_MAX ? `${body.slice(0, DAILY_NOTIFY_MAX - 1)}…` : body,
-  };
+    .map((t) => {
+      const head = `**${TIER_MARK[t.priority]} ${TIER_LABEL[t.priority]}**`;
+      if (t.priority === 'low') return `${head}\n${t.categories.map((c) => md(c.name)).join(' · ')}`;
+      const max = LINE_MAX[t.priority];
+      return `${head}\n${t.categories.map((c) => `- **${md(c.name)}** — ${md(firstSentence(c.body, max))}`).join('\n')}`;
+    });
+  const foot = `_${plural(itemCount, 'article', 'articles')}${highCount ? ` · ${plural(highCount, 'prioritaire', 'prioritaires')}` : ''}_`;
+  let body = [...blocks, foot].join('\n\n');
+  if (body.length > DAILY_NOTIFY_MAX) body = `${body.slice(0, DAILY_NOTIFY_MAX - 1)}…`;
+  return { day, title, body, markdown: true };
 }

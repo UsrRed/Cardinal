@@ -352,7 +352,7 @@ export function deferDelayMs(deferMinutes: number, deferCount: number): number; 
 // src/daily/index.ts — résumé journalier global (un appel Claude sans outil, 1 retry, items ≤ 150 triés par priorité)
 export class DailyService {
   constructor(o: { daily: DailyRepo; runner: ClaudeRunner; clock: Clock; logger: Logger; timezone: () => string; model: string;
-    notify?: (n: DailyNotice /*{day,title,body}*/) => Promise<void> });   // deps.ts : ntfy sujet/serveur des Réglages, Click → /daily?day=
+    notify?: (n: DailyNotice /*{day,title,body (Markdown),markdown:true}*/) => Promise<void> });   // deps.ts : ntfy sujet/serveur des Réglages, Click → /daily?day=
   today(): string; counts(day: string): { total: number; high: number };   // jour = D 08:00 → D+1 08:00 (DAILY_START_HOUR)
   start(day: string, opts?: { notify?: boolean }): void;   // asynchrone ; AppError('daily_running', 409) | AppError('no_items', 409)
   tick(): void;               // dès 08:00 locale, génère la période échue si absente, avec notify (index.ts, toutes les 10 min)
@@ -367,10 +367,10 @@ Codes d'erreur de run (`Run.errorCode`) : `fetch_failed`, `claude_invalid_output
 
 ```ts
 export interface NtfyTarget { server: string; topic: string; token: string | null }
-export interface NtfyMessage { title: string; body: string /*≤ maxBody, 300 par défaut*/; priority: 1|2|3|4|5; click?: string; maxBody?: number }
+export interface NtfyMessage { title: string; body: string /*≤ maxBody, 300 par défaut*/; priority: 1|2|3|4|5; click?: string; maxBody?: number; markdown?: boolean /*→ Markdown: yes*/; view?: { label: string /*ASCII, sans , ;*/; url: string } /*→ Actions: view, …*/ }
 export class NtfyNotifier {
   constructor(fetch: SafeFetch);
-  send(t: NtfyTarget, m: NtfyMessage): Promise<void>;     // POST `${server}/${topic}`, headers Title, Priority, Click?, Authorization: Bearer?, body texte UTF-8
+  send(t: NtfyTarget, m: NtfyMessage): Promise<void>;     // POST `${server}/${topic}`, headers Title, Priority, Click?, Markdown?, Actions?, Authorization: Bearer?, body texte UTF-8
   sendTest(t: NtfyTarget): Promise<{ ok: true } | { ok: false; error: 'destination_blocked' | 'send_failed' | 'not_configured' }>;
   notifyRun(o: { target: NtfyTarget | null; feed: Feed; items: Item[]; digestId: string; publicUrl: string | null }): Promise<{ sent: number; failed: number }>;
 }

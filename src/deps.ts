@@ -119,9 +119,13 @@ export function createDeps(config: Config, overrides: Partial<AppDeps> = {}): Ap
         const s = settings();
         if (!s.ntfyTopic) return;
         const base = (s.publicUrl || config.publicUrl || '').replace(/\/+$/, '');
+        const url = base ? `${base}/daily?day=${n.day}` : undefined;
         await notifier.send(
           { server: s.ntfyServer, topic: s.ntfyTopic, token: secrets.get('ntfyToken') },
-          { title: n.title, body: n.body, priority: 3, click: base ? `${base}/daily?day=${n.day}` : undefined, maxBody: DAILY_NOTIFY_MAX },
+          {
+            title: n.title, body: n.body, priority: 3, click: url, maxBody: DAILY_NOTIFY_MAX, markdown: n.markdown,
+            view: url ? { label: 'Ouvrir le resume', url } : undefined,
+          },
         );
       },
     });

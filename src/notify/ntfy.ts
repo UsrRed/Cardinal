@@ -13,6 +13,10 @@ export interface NtfyMessage {
   click?: string;
   /** Body cap (default 300; ntfy accepts up to 4 KiB). */
   maxBody?: number;
+  /** Body is Markdown (`Markdown: yes`). */
+  markdown?: boolean;
+  /** One « Open » button (ntfy `view` action) — label must be ASCII (HTTP header). */
+  view?: { label: string; url: string };
 }
 
 export const PRIORITY_MAP: Record<Priority, 2 | 3 | 4> = { high: 4, medium: 3, low: 2 };
@@ -37,6 +41,10 @@ export class NtfyNotifier {
       'Content-Type': 'text/plain; charset=utf-8',
     };
     if (m.click) headers.Click = m.click;
+    if (m.markdown) headers.Markdown = 'yes';
+    if (m.view && /^[\x20-\x7e]+$/.test(m.view.label + m.view.url) && !/[,;]/.test(m.view.label + m.view.url)) {
+      headers.Actions = `view, ${m.view.label}, ${m.view.url}`;
+    }
     if (t.token) headers.Authorization = `Bearer ${t.token}`;
     const url = `${t.server.replace(/\/+$/, '')}/${encodeURIComponent(t.topic)}`;
     let res;
