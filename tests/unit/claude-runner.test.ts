@@ -49,6 +49,18 @@ describe('CliClaudeRunner', () => {
     expect(existsSync(d.cwd)).toBe(false);
   });
 
+  it('passes CLAUDE_CODE_OAUTH_TOKEN through, and nothing else', async () => {
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-test';
+    process.env.OTHER_SECRET = 'z';
+    const dump = join(dir, 'dump-oauth.json');
+    await runner().run(req(`DUMP:${dump}`));
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    delete process.env.OTHER_SECRET;
+    const env = JSON.parse(readFileSync(dump, 'utf8')).env;
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('sk-ant-oat01-test');
+    expect(env.OTHER_SECRET).toBeUndefined();
+  });
+
   it('sets ANTHROPIC_API_KEY only when provided', async () => {
     const dump = join(dir, 'dump2.json');
     await runner('sk-test').run(req(`DUMP:${dump}`));

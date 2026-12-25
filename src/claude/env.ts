@@ -9,5 +9,10 @@ export function buildClaudeEnv(o: { home: string; apiKey: string | null; lang?: 
     DISABLE_AUTOUPDATER: '1',
   };
   if (o.apiKey) env.ANTHROPIC_API_KEY = o.apiKey;
+  // Long-lived subscription token (`claude setup-token`), injected by the host:
+  // the only variable passed through from the parent environment, so that a
+  // session that expires every week no longer needs a manual re-login.
+  const oauth = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  if (oauth) env.CLAUDE_CODE_OAUTH_TOKEN = oauth;
   return env;
 }
